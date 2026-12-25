@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111318">
+  <title>chessmaxxer4000</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="chessmaxxer4000 home">
+        <span class="brand-mark">C</span>
+        <span>chessmaxxer<span class="brand-muted">4000</span></span>
+      </a>
+      <div class="engine-status">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="engineStatus">Loading engine…</span>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <section class="board-column">
+        <div class="player-row" style="margin-bottom: 20px">
+          <div class="player-avatar black-avatar">♟</div>
+          <div class="player-info"><strong>Black</strong><span id="blackCaptured">—</span></div>
+        </div>
+        <div class="board-wrap">
+          <div class="coordinates files-top" aria-hidden="true"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
+          <div class="coordinates ranks-left" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+          <div class="board" id="board" role="grid" aria-label="Chess board"></div>
+          <div class="coordinates ranks-right" aria-hidden="true"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
+          <div class="coordinates files-bottom" aria-hidden="true"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
+        </div>
+        <div class="player-row bottom-player" style="margin-top: 20px">
+          <div class="player-avatar white-avatar">♙</div>
+          <div class="player-info"><strong>White</strong><span id="whiteCaptured">—</span></div>
+        </div>
+        <div class="board-actions">
+          <button class="button button-secondary" id="flipButton" title="Flip board">⇅ <span>Flip</span></button>
+          <button class="button button-secondary" id="undoButton" disabled>↶ <span>Undo</span></button>
+          <button class="button button-secondary" id="resetButton">↻ <span>New game</span></button>
+        </div>
+      </section>
+
+      <aside class="side-panel">
+        <section class="panel-card game-card">
+          <div class="panel-heading">
+            <div><p class="eyebrow">GAME</p><h1>Analysis board</h1></div>
+            <span class="turn-pill" id="turnPill">White to move</span>
+          </div>
+          <div class="move-list" id="moveList"><div class="empty-state">Your moves will appear here.</div></div>
+          <div class="move-controls">
+            <button class="icon-button" id="firstMove" aria-label="First move" disabled>⇤</button>
+            <button class="icon-button" id="prevMove" aria-label="Previous move" disabled>←</button>
+            <button class="icon-button" id="nextMove" aria-label="Next move" disabled>→</button>
+            <button class="icon-button" id="lastMove" aria-label="Last move" disabled>⇥</button>
+          </div>
+        </section>
+
+        <section class="panel-card evaluation-card">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">POSITION ANALYSIS</p>
+              <h2>Evaluation</h2>
+            </div>
+            <span class="turn-pill" id="evalStatus">Ready</span>
+          </div>
+
+          <div class="evaluation-result">
+            <span class="eval-value" id="evalValue">0.00</span>
+            <span class="eval-unit">pawns</span>
+          </div>
+
+          <div class="eval-bar">
+            <div id="evalBar"></div>
+          </div>
+
+          <div class="material-row">
+            <span>Material</span>
+            <strong id="materialValue">Equal</strong>
+          </div>
+
+          <p class="analysis-note" id="evalDescription">
+            Evaluation from White's perspective.
+          </p>
+        </section>
+
+        <section class="panel-card fen-card">
+          <div class="panel-heading"><div><p class="eyebrow">POSITION DATA</p><h2>FEN</h2></div><button class="text-button" id="copyFenButton">Copy</button></div>
+          <textarea id="fenInput" spellcheck="false" aria-label="FEN position"></textarea>
+          <div class="fen-actions"><button class="button button-secondary" id="loadFenButton">Load FEN</button><button class="button button-primary" id="startFenButton">Starting position</button></div>
+          <p class="fen-error" id="fenError" role="alert"></p>
+        </section>
+      </aside>
+    </section>
+
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

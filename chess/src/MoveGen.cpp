@@ -1,21 +1,22 @@
-#pragma once
-#include "Board.hpp"
+#include "../include/MoveGen.hpp"
 
-#include <vector>
+#include <cstdint>
+
+#include "../include/Board.hpp"
 
 namespace CM4000
 {
-    [[nodiscard]] inline Color opposite_color(Color color)
+    Color opponent(Color color)
     {
         return color == WHITE ? BLACK : WHITE;
     }
 
-    [[nodiscard]] inline bool is_on_board(int rank, int file)
+    bool is_on_board(int rank, int file)
     {
         return rank >= 0 && rank < 8 && file >= 0 && file < 8;
     }
 
-    [[nodiscard]] inline Piece piece_at(const BoardState& state, int rank, int file)
+    Piece piece_at(const BoardState& state, int rank, int file)
     {
         if (!is_on_board(rank, file))
             return {};
@@ -26,92 +27,144 @@ namespace CM4000
         ).tile_number];
     }
 
-    [[nodiscard]] inline bool is_square_attacked(
-        const BoardState& state, Square square, Color byColor)
+    BitBoard knightAttacks[64]{};
+    BitBoard kingAttacks[64]{};
+    BitBoard pawnAttacks[2][64]{};
+
+    void initialize_attack_tables()
     {
+        static constexpr int knightOffsets[8][2] =
+        {
+            { 2,  1}, { 2, -1},
+            {-2,  1}, {-2, -1},
+            { 1,  2}, { 1, -2},
+            {-1,  2}, {-1, -2}
+        };
+
+        static constexpr int kingOffsets[8][2] =
+        {
+            { 1,  0}, {-1,  0},
+            { 0,  1}, { 0, -1},
+            { 1,  1}, { 1, -1},
+            {-1,  1}, {-1, -1}
+        };
+
+        for (int square = 0; square < 64; ++square)
+        {
+            const int rank = square / 8;
+            const int file = square % 8;
+
+            for (const auto& offset : knightOffsets)
+            {
+                const int r = rank + offset[0];
+                const int f = file + offset[1];
+
+                if (r >= 0 && r < 8 && f >= 0 && f < 8)
+                    knightAttacks[square].set_bit(r * 8 + f);
+            }
+
+            for (const auto& offset : kingOffsets)
+            {
+                const int r = rank + offset[0];
+                const int f = file + offset[1];
+
+                if (r >= 0 && r < 8 && f >= 0 && f < 8)
+                    kingAttacks[square].set_bit(r * 8 + f);
+            }
+
+            // White pawns attack towards increasing ranks.
+            if (rank < 7)
+            {
+                if (file > 0)
+                    pawnAttacks[WHITE][square].set_bit((rank + 1) * 8 + file - 1);
+
+                if (file < 7)
+                    pawnAttacks[WHITE][square].set_bit((rank + 1) * 8 + file + 1);
+            }
+
+            // Black pawns attack towards decreasing ranks.
+            if (rank > 0)
+            {
+                if (file > 0)
+                    pawnAttacks[BLACK][square].set_bit((rank - 1) * 8 + file - 1);
+
+                if (file < 7)
+                    pawnAttacks[BLACK][square].set_bit((rank - 1) * 8 + file + 1);
+            }
+        }
+    }
+
+    [[nodiscard]] bool is_square_attacked(
+    const BoardState& state,
+    Square square,
+    Color byColor,
+    bool only_sliders)
+    {
+        const int index = square.tile_number;
         const int rank = square.rank();
         const int file = square.file();
 
-        auto is_attacker = [&](int r, int f, PieceType type)
+        // Check sliding pieces.
+        static constexpr int directions[8][2] =
         {
-            const Piece piece = piece_at(state, r, f);
-            return !piece.is_empty() &&
-                   piece.get_color() == byColor &&
-                   piece.get_piece_type() == type;
+            { 1,  1}, { 1, -1},
+            {-1,  1}, {-1, -1},
+            { 1,  0}, {-1,  0},
+            { 0,  1}, { 0, -1}
         };
 
-        const int pawnRank = byColor == WHITE ? rank - 1 : rank + 1;
-        if (is_attacker(pawnRank, file - 1, PAWN) ||
-            is_attacker(pawnRank, file + 1, PAWN))
-            return true;
-
-        static constexpr int knightOffsets[8][2] = {
-            {2, 1}, {2, -1}, {-2, 1}, {-2, -1},
-            {1, 2}, {1, -2}, {-1, 2}, {-1, -2}
-        };
-
-        for (const auto& offset : knightOffsets)
+        for (int i = 0; i < 8; ++i)
         {
-            if (is_attacker(rank + offset[0], file + offset[1], KNIGHT))
-                return true;
-        }
+            const int dr = directions[i][0];
+            const int df = directions[i][1];
 
-        static constexpr int kingOffsets[8][2] = {
-            {1, 0}, {-1, 0}, {0, 1}, {0, -1},
-            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-        };
+            int r = rank + dr;
+            int f = file + df;
 
-        for (const auto& offset : kingOffsets)
-        {
-            if (is_attacker(rank + offset[0], file + offset[1], KING))
-                return true;
-        }
+            const bool diagonal = i < 4;
+            const PieceType slider = diagonal ? BISHOP : ROOK;
 
-        static constexpr int diagonalDirections[4][2] = {
-            {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-        };
-        static constexpr int orthogonalDirections[4][2] = {
-            {1, 0}, {-1, 0}, {0, 1}, {0, -1}
-        };
-
-        auto attacked_on_ray = [&](const auto& directions, PieceType slider)
-        {
-            for (const auto& direction : directions)
+            while (r >= 0 && r < 8 && f >= 0 && f < 8)
             {
-                int r = rank + direction[0];
-                int f = file + direction[1];
+                const Piece piece = state.board[r * 8 + f];
 
-                while (is_on_board(r, f))
+                if (!piece.is_empty())
                 {
-                    const Piece piece = piece_at(state, r, f);
-
-                    if (!piece.is_empty())
+                    if (piece.get_color() == byColor)
                     {
-                        if (piece.get_color() == byColor &&
-                            (piece.get_piece_type() == slider ||
-                             piece.get_piece_type() == QUEEN))
+                        const PieceType type = piece.get_piece_type();
+
+                        if (type == slider || type == QUEEN)
                             return true;
-                        break;
                     }
 
-                    r += direction[0];
-                    f += direction[1];
+                    break;
                 }
+
+                r += dr;
+                f += df;
             }
+        }
 
+        if (only_sliders)
             return false;
-        };
 
-        if (attacked_on_ray(diagonalDirections, BISHOP))
+        const uint64_t knights = state.pieces[byColor][KNIGHT].board;
+        if (knightAttacks[index].board & knights)
             return true;
 
-        if (attacked_on_ray(orthogonalDirections, ROOK))
+        const uint64_t kings = state.pieces[byColor][KING].board;
+        if (kingAttacks[index].board & kings)
+            return true;
+
+        const uint64_t pawns = state.pieces[byColor][PAWN].board;
+        if (pawnAttacks[opponent(byColor)][index].board & pawns)
             return true;
 
         return false;
     }
 
-    inline void rebuild_bitboards(BoardState& state)
+    void rebuild_bitboards(BoardState& state)
     {
         for (auto& color : state.pieces)
             for (auto& piece : color)
@@ -137,27 +190,33 @@ namespace CM4000
             state.occupancy[color].board |= mask;
             state.all.board |= mask;
         }
+
+        state.zobrist = compute_zobrist(state);
     }
 
-    [[nodiscard]] inline Piece promoted_piece(const Move& move, Color color)
+    Piece promoted_piece(const Move& move, Color color)
     {
         if (move.has_flag(PROMOTE_TO_QUEEN))
             return Piece::create_piece(QUEEN, color);
+
         if (move.has_flag(PROMOTE_TO_ROOK))
             return Piece::create_piece(ROOK, color);
+
         if (move.has_flag(PROMOTE_TO_BISHOP))
             return Piece::create_piece(BISHOP, color);
+
         if (move.has_flag(PROMOTE_TO_KNIGHT))
             return Piece::create_piece(KNIGHT, color);
+
         return {};
     }
 
-    [[nodiscard]] inline BoardState apply_move(const BoardState& state, const Move& move)
+    [[nodiscard]] BoardState apply_move(const BoardState& state, const Move& move)
     {
         BoardState next = state;
 
         const Color us = state.sideToMove;
-        const Color them = opposite_color(us);
+        const Color them = opponent(us);
         const int from = move.from.tile_number;
         const int to = move.to.tile_number;
         const Piece moving = state.board[from];
@@ -259,18 +318,19 @@ namespace CM4000
         return next;
     }
 
-    [[nodiscard]] inline int find_king_square(const BoardState& state, Color color)
+    [[nodiscard]] int find_king_square(const BoardState& state, Color color)
     {
         BitBoard kings = state.pieces[color][KING];
         return kings.pop_lsb();
     }
 
-    [[nodiscard]] inline std::vector<Move> generate_pseudo_legal_moves(
+    [[nodiscard]] std::vector<Move> generate_pseudo_legal_moves(
         const BoardState& state)
     {
         std::vector<Move> moves;
+        moves.reserve(218);
         const Color us = state.sideToMove;
-        const Color them = opposite_color(us);
+        const Color them = opponent(us);
         const int pawnDirection = us == WHITE ? 1 : -1;
         const int startRank = us == WHITE ? 1 : 6;
         const int promotionRank = us == WHITE ? 7 : 0;
@@ -336,27 +396,31 @@ namespace CM4000
         };
 
         auto add_sliding_moves = [&](int from, int rank, int file,
-                                     const auto& directions)
+                             const auto& directions)
         {
             for (const auto& direction : directions)
             {
-                int r = rank + direction[0];
-                int f = file + direction[1];
+                const int dr = direction[0];
+                const int df = direction[1];
+
+                int r = rank + dr;
+                int f = file + df;
 
                 while (is_on_board(r, f))
                 {
-                    const Piece target = piece_at(state, r, f);
+                    const int targetSquare = r * 8 + f;
+                    const Piece target = state.board[targetSquare];
 
                     if (!target.is_empty() && target.get_color() == us)
                         break;
 
-                    add_move(from, r * 8 + f);
+                    add_move(from, targetSquare);
 
                     if (!target.is_empty())
                         break;
 
-                    r += direction[0];
-                    f += direction[1];
+                    r += dr;
+                    f += df;
                 }
             }
         };
@@ -508,20 +572,22 @@ namespace CM4000
         return moves;
     }
 
-    [[nodiscard]] inline std::vector<Move> generate_legal_moves(
+    [[nodiscard]] std::vector<Move> generate_legal_moves(
         const BoardState& state)
     {
         std::vector<Move> legalMoves;
+        legalMoves.reserve(218);
         const std::vector<Move> pseudoLegalMoves =
             generate_pseudo_legal_moves(state);
 
         const Color us = state.sideToMove;
-        const Color them = opposite_color(us);
+        const Color them = opponent(us);
 
         for (const Move& move : pseudoLegalMoves)
         {
             const BoardState next = apply_move(state, move);
             const int kingSquare = find_king_square(next, us);
+
 
             if (kingSquare != -1 &&
                 is_square_attacked(
@@ -536,7 +602,7 @@ namespace CM4000
         return legalMoves;
     }
 
-    [[nodiscard]] inline std::vector<Move> generate_legal_moves(
+    [[nodiscard]] std::vector<Move> generate_legal_moves(
         const Board& board)
     {
         return generate_legal_moves(board.get_state());
